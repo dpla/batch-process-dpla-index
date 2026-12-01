@@ -70,7 +70,7 @@ object MqReports extends LocalFileWriter with S3FileHelper with ManifestWriter {
                                           then 1 else 0 end
                                           as openRights,
                                         case
-                                          when object is null
+                                          when preview is null
                                           then 0 else 1 end
                                           as preview,
                                         case
