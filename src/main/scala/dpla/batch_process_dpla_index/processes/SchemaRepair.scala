@@ -118,7 +118,6 @@ object SchemaRepair {
       transformArray("hasView", transformWebResource).as("hasView"),
       transformAgent(col("intermediateProvider")).as("intermediateProvider"),
       transformWebResource(col("isShownAt")).as("isShownAt"),
-      transformWebResource(col("object")).as("object"),
       transformWebResource(col("preview")).as("preview"),
       transformAgent(col("provider")).as("provider"),
       toValueField("edmRights"),

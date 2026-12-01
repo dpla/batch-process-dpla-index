@@ -18,7 +18,9 @@ object ParquetDump extends LocalFileWriter with S3FileHelper with ManifestWriter
       .drop("edmRights")
       .drop("sidecar")
       .drop("messages")
-      .withColumn("object", edmWebResource(col("object")))
+      // object was retired from the ingestion3 model (dpla/ingestion3#831).
+      // Older enrichment files still have it; drop is a no-op where it's absent.
+      .drop("object")
       .withColumn("preview", edmWebResource(col("preview")))
       .withColumn("iiifManifest", col("iiifManifest").getItem("value"))
       .withColumn("isShownAt", edmWebResource(col("isShownAt")))
