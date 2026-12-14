@@ -73,9 +73,11 @@ object EnrichmentRuns extends S3FileHelper {
         .filter(run => isRepaired(run) && stamp(source.getOrElse(jsonl)) < stamp(run))
         .find(isComplete)
       lazy val matched = source.filter(run => enrichments.contains(run) && isComplete(run))
-      // Never newer than the JSONL: that would put records in the export that
-      // aren't in the index.
-      lazy val older = newestFirst.filter(stamp(_) <= stamp(jsonl)).find(isComplete)
+      // Never newer than the run it stands in for: that would put records in
+      // the export that aren't in the index. The JSONL's own date is only a
+      // limit when the source isn't known, since a JSONL can be rebuilt from an
+      // enrichment weeks older than itself.
+      lazy val older = newestFirst.filter(stamp(_) <= stamp(source.getOrElse(jsonl))).find(isComplete)
       val why = source match {
         case Some(run) => s"it was made from $run, which isn't complete in S3"
         case None      => s"the manifest of $jsonl doesn't name its enrichment run"
@@ -102,11 +104,13 @@ object EnrichmentRuns extends S3FileHelper {
     }.toMap
   }
 
-  /** Paths of the chosen runs. Prints the choice for every hub. */
-  def paths(bucket: String, excludedHubs: Set[String] = Set.empty): Seq[String] = {
-    val choices = chooseAll(bucket, excludedHubs).toSeq.sortBy(_._1)
-    choices.foreach { case (hubFolder, choice) => println(s"${hubFolder.stripSuffix("/")}: ${choice.note}") }
-    choices.flatMap { case (hubFolder, choice) =>
+  /** What was chosen, by hub name, for a log or a manifest. */
+  def notes(choices: Map[String, Choice]): Map[String, String] =
+    choices.map { case (hubFolder, choice) => hubFolder.stripSuffix("/") -> choice.note }
+
+  /** Paths of the chosen runs; a skipped hub has none. */
+  def paths(bucket: String, choices: Map[String, Choice]): Seq[String] =
+    choices.toSeq.sortBy(_._1).flatMap { case (hubFolder, choice) =>
       val run = choice match {
         case Matched(r)     => Some(r)
         case Repaired(r)    => Some(r)
@@ -115,7 +119,9 @@ object EnrichmentRuns extends S3FileHelper {
       }
       run.map(r => s"s3a://$bucket/${hubFolder}enrichment/$r/")
     }
-  }
+
+  def printNotes(choices: Map[String, Choice]): Unit =
+    notes(choices).toSeq.sorted.foreach { case (hub, note) => println(s"$hub: $note") }
 
   /** The object's text, or None if it isn't there. Any other error is thrown:
     * a failed read must not pass for a manifest that doesn't exist.
@@ -128,5 +134,5 @@ object EnrichmentRuns extends S3FileHelper {
     * Args: bucket, and optionally a comma-separated list of hubs to exclude.
     */
   def main(args: Array[String]): Unit =
-    paths(args(0), args.lift(1).toSeq.flatMap(_.split(",")).map(_.trim).filter(_.nonEmpty).toSet)
+    printNotes(chooseAll(args(0), args.lift(1).toSeq.flatMap(_.split(",")).map(_.trim).filter(_.nonEmpty).toSet))
 }

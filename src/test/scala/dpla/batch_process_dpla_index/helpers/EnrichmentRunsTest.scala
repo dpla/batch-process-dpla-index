@@ -66,6 +66,19 @@ class EnrichmentRunsTest extends AnyFlatSpec with Matchers {
     choice.asInstanceOf[Fallback].run shouldBe older
   }
 
+  it should "not fall back to a run newer than the source, even if it is older than the JSONL" in {
+    // A JSONL rebuilt in August from a July run, with a run between them whose
+    // own JSONL was held back.
+    val older = enriched("20251229_000000")
+    val heldBack = enriched("20260801_010000")
+    val source = Some(enriched("20260707_160845"))
+    choose(jsonl("20260819_020203"), source, Seq(older, heldBack), allComplete) match {
+      case Fallback(run, _) => run shouldBe older
+      case other            => fail(s"expected a fallback, got $other")
+    }
+    choose(jsonl("20260819_020203"), source, Seq(heldBack), allComplete) shouldBe a[Skipped]
+  }
+
   it should "not use a run without _SUCCESS" in {
     val source = enriched("20260825_160903")
     val older = enriched("20250830_202709")
@@ -79,5 +92,13 @@ class EnrichmentRunsTest extends AnyFlatSpec with Matchers {
     choose(None, None, Seq(enriched("20260801_010000")), allComplete) shouldBe a[Skipped]
     choose(jsonl("20260819_010000"), None, Seq(enriched("20261125_010000")), allComplete) shouldBe a[Skipped]
     choose(jsonl("20260819_010000"), None, Seq.empty, allComplete) shouldBe a[Skipped]
+  }
+
+  "paths and notes" should "list the chosen runs, and report a skipped hub without giving it a path" in {
+    val run = enriched("20260801_010000")
+    val choices = Map[String, Choice]("b/" -> Skipped("no runs"), "a/" -> Matched(run))
+    paths("bucket", choices) shouldBe Seq(s"s3a://bucket/a/enrichment/$run/")
+    notes(choices).keySet shouldBe Set("a", "b")
+    notes(choices)("b") should include("WARNING")
   }
 }

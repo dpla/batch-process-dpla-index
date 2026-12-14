@@ -125,13 +125,21 @@ object ParquetDump extends LocalFileWriter with S3FileHelper with ManifestWriter
       println(s"Excluding hubs from parquet dump: ${excludedHubs.toSeq.sorted.mkString(", ")}")
     // Not simply the newest enrichment: the one each hub's published JSONL, and
     // so the search index, was made from.
-    val paths = EnrichmentRuns.paths(inBucket, excludedHubs)
+    val choices = EnrichmentRuns.chooseAll(inBucket, excludedHubs)
+    EnrichmentRuns.printNotes(choices)
+    val paths = EnrichmentRuns.paths(inBucket, choices)
     if (paths.isEmpty) {
       println("WARNING: no usable enrichment runs found — skipping parquet dump.")
       return PathHelper.parquetPath(outBucket)
     }
     val outPath = PathHelper.parquetPath(outBucket)
     dump(spark, paths, outPath)
+    // Which run each hub came from, and any warnings. Written after the data,
+    // because Spark won't write into a folder that already exists; its readers
+    // ignore names that start with an underscore.
+    val manifest = buildManifest(EnrichmentRuns.notes(choices))
+    if (outPath.startsWith("s3")) writeS3(outPath, "_MANIFEST", manifest)
+    else writeLocal(outPath, "_MANIFEST", manifest)
     outPath
   }
 
