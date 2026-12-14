@@ -36,6 +36,16 @@ trait S3FileHelper {
     results.toMap
   }
 
+  /** Names of the folders directly under a prefix (which ends in "/"). */
+  def listFolders(bucket: String, prefix: String): Seq[String] = {
+    @tailrec
+    def collect(page: ObjectListing, found: Seq[String]): Seq[String] = {
+      val names = found ++ page.getCommonPrefixes.toSeq.map(_.stripPrefix(prefix).stripSuffix("/"))
+      if (page.isTruncated) collect(s3client.listNextBatchOfObjects(page), names) else names
+    }
+    collect(s3client.listObjects(new ListObjectsRequest(bucket, prefix, "", "/", MAX_ROWS)), Seq.empty)
+  }
+
   def getBucket(path: String): String = path.split("://")(1).split("/")(0)
 
   def getKey(path: String): String = path.split("://")(1).split("/").drop(1).mkString("/")

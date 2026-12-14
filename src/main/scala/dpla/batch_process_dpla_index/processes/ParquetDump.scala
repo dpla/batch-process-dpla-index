@@ -1,6 +1,6 @@
 package dpla.batch_process_dpla_index.processes
 
-import dpla.batch_process_dpla_index.helpers.{LocalFileWriter, ManifestWriter, PathHelper, S3FileHelper}
+import dpla.batch_process_dpla_index.helpers.{EnrichmentRuns, LocalFileWriter, ManifestWriter, PathHelper, S3FileHelper}
 import org.apache.spark._
 import org.apache.spark.sql._
 import org.apache.spark.sql.functions._
@@ -123,9 +123,11 @@ object ParquetDump extends LocalFileWriter with S3FileHelper with ManifestWriter
   def execute(spark: SparkSession, inBucket: String, outBucket: String, excludedHubs: Set[String] = Set.empty): String = {
     if (excludedHubs.nonEmpty)
       println(s"Excluding hubs from parquet dump: ${excludedHubs.toSeq.sorted.mkString(", ")}")
-    val paths = getLatestMasterDatasetPathsForType(inBucket, "enrichment", excludedHubs).values.toSeq
+    // Not simply the newest enrichment: the one each hub's published JSONL, and
+    // so the search index, was made from.
+    val paths = EnrichmentRuns.paths(inBucket, excludedHubs)
     if (paths.isEmpty) {
-      println("WARNING: no enrichment paths found after exclusions — skipping parquet dump.")
+      println("WARNING: no usable enrichment runs found — skipping parquet dump.")
       return PathHelper.parquetPath(outBucket)
     }
     val outPath = PathHelper.parquetPath(outBucket)
