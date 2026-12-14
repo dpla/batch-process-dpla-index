@@ -1,6 +1,6 @@
 package dpla.batch_process_dpla_index.processes
 
-import dpla.batch_process_dpla_index.helpers.{LocalFileWriter, ManifestWriter, PathHelper, S3FileHelper}
+import dpla.batch_process_dpla_index.helpers.{EnrichmentRuns, LocalFileWriter, ManifestWriter, PathHelper, S3FileHelper}
 import org.apache.spark._
 import org.apache.spark.sql._
 import org.apache.spark.sql.functions._
@@ -123,13 +123,23 @@ object ParquetDump extends LocalFileWriter with S3FileHelper with ManifestWriter
   def execute(spark: SparkSession, inBucket: String, outBucket: String, excludedHubs: Set[String] = Set.empty): String = {
     if (excludedHubs.nonEmpty)
       println(s"Excluding hubs from parquet dump: ${excludedHubs.toSeq.sorted.mkString(", ")}")
-    val paths = getLatestMasterDatasetPathsForType(inBucket, "enrichment", excludedHubs).values.toSeq
-    if (paths.isEmpty) {
-      println("WARNING: no enrichment paths found after exclusions — skipping parquet dump.")
-      return PathHelper.parquetPath(outBucket)
-    }
+    // Not simply the newest enrichment: the one each hub's published JSONL, and
+    // so the search index, was made from.
+    val choices = EnrichmentRuns.chooseAll(inBucket, excludedHubs)
+    EnrichmentRuns.printNotes(choices)
+    val paths = EnrichmentRuns.paths(inBucket, choices)
+    // Fail the step, which cancels the ones after it: MqReports and Sitemap read
+    // this month's export, and would find none, or one left by an earlier run.
+    if (paths.isEmpty)
+      throw new RuntimeException(s"No hub in $inBucket has a usable enrichment run; no Parquet export was written.")
     val outPath = PathHelper.parquetPath(outBucket)
     dump(spark, paths, outPath)
+    // Which run each hub came from, and any warnings. Written after the data,
+    // because Spark won't write into a folder that already exists; its readers
+    // ignore names that start with an underscore.
+    val manifest = buildManifest(EnrichmentRuns.notes(choices))
+    if (outPath.startsWith("s3")) writeS3(outPath, "_MANIFEST", manifest)
+    else writeLocal(outPath, "_MANIFEST", manifest)
     outPath
   }
 
