@@ -128,10 +128,10 @@ object ParquetDump extends LocalFileWriter with S3FileHelper with ManifestWriter
     val choices = EnrichmentRuns.chooseAll(inBucket, excludedHubs)
     EnrichmentRuns.printNotes(choices)
     val paths = EnrichmentRuns.paths(inBucket, choices)
-    if (paths.isEmpty) {
-      println("WARNING: no usable enrichment runs found — skipping parquet dump.")
-      return PathHelper.parquetPath(outBucket)
-    }
+    // Fail the step, which cancels the ones after it: MqReports and Sitemap read
+    // this month's export, and would find none, or one left by an earlier run.
+    if (paths.isEmpty)
+      throw new RuntimeException(s"No hub in $inBucket has a usable enrichment run; no Parquet export was written.")
     val outPath = PathHelper.parquetPath(outBucket)
     dump(spark, paths, outPath)
     // Which run each hub came from, and any warnings. Written after the data,
