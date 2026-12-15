@@ -21,12 +21,24 @@ object EnrichmentRuns extends S3FileHelper {
 
   /** The repaired copy of a legacy run. See [[RepairedRun]]. */
   case class Repaired(run: String) extends Choice {
-    val note = s"$run (schema-repaired copy)"
+    val note = s"$run (schema-repaired copy; $OnlyPublished)"
   }
 
   /** The matching run isn't in S3; this older one stands in for it. */
   case class Fallback(run: String, why: String) extends Choice {
-    val note = s"WARNING: $run does not match the published JSONL: $why"
+    val note = s"WARNING: $run does not match the published JSONL: $why; $OnlyPublished"
+  }
+
+  private val OnlyPublished = "only records in the published JSONL are exported"
+
+  /** Whether the run stands in for the one that made the published JSONL.
+    * Records can have been removed from a JSONL after it was made (mt,
+    * orbis-cascade and cdl have far fewer records in theirs than in their
+    * enrichment), so the export keeps only the ids that JSONL has.
+    */
+  def isStandIn(choice: Choice): Boolean = choice match {
+    case _: Repaired | _: Fallback => true
+    case _                         => false
   }
 
   /** Nothing usable: the hub is left out of the export. */
@@ -88,10 +100,18 @@ object EnrichmentRuns extends S3FileHelper {
         .getOrElse(Skipped(s"$why, and there is no older run to use"))
   }
 
+  /** Each hub's published JSONL, by hub folder ("hub/"). The same lookup
+    * JsonlDump uses, so the two exports agree on the JSONL.
+    */
+  def publishedJsonl(bucket: String, excludedHubs: Set[String] = Set.empty): Map[String, String] =
+    getLatestMasterDatasetPathsForType(bucket, "jsonl", excludedHubs)
+
   /** The chosen run for every hub that has any enrichment or JSONL. */
-  def chooseAll(bucket: String, excludedHubs: Set[String] = Set.empty): Map[String, Choice] = {
-    // The same lookup JsonlDump uses, so the two exports agree on the JSONL.
-    val jsonl = getLatestMasterDatasetPathsForType(bucket, "jsonl", excludedHubs)
+  def chooseAll(bucket: String, excludedHubs: Set[String] = Set.empty): Map[String, Choice] =
+    chooseFrom(bucket, publishedJsonl(bucket, excludedHubs), excludedHubs)
+
+  /** As chooseAll, from a publishedJsonl the caller has already read. */
+  def chooseFrom(bucket: String, jsonl: Map[String, String], excludedHubs: Set[String]): Map[String, Choice] = {
     val hubs = jsonl.keySet ++ getLatestMasterDatasetPathsForType(bucket, "enrichment", excludedHubs).keySet
     hubs.map { hubFolder =>
       val source = jsonl.get(hubFolder).flatMap(path => readObject(bucket, getKey(path) + "/_MANIFEST")).flatMap(sourceRun)
