@@ -88,10 +88,18 @@ object EnrichmentRuns extends S3FileHelper {
         .getOrElse(Skipped(s"$why, and there is no older run to use"))
   }
 
+  /** Each hub's published JSONL, by hub folder ("hub/"). The same lookup
+    * JsonlDump uses, so the two exports agree on the JSONL.
+    */
+  def publishedJsonl(bucket: String, excludedHubs: Set[String] = Set.empty): Map[String, String] =
+    getLatestMasterDatasetPathsForType(bucket, "jsonl", excludedHubs)
+
   /** The chosen run for every hub that has any enrichment or JSONL. */
-  def chooseAll(bucket: String, excludedHubs: Set[String] = Set.empty): Map[String, Choice] = {
-    // The same lookup JsonlDump uses, so the two exports agree on the JSONL.
-    val jsonl = getLatestMasterDatasetPathsForType(bucket, "jsonl", excludedHubs)
+  def chooseAll(bucket: String, excludedHubs: Set[String] = Set.empty): Map[String, Choice] =
+    chooseFrom(bucket, publishedJsonl(bucket, excludedHubs), excludedHubs)
+
+  /** As chooseAll, from a publishedJsonl the caller has already read. */
+  def chooseFrom(bucket: String, jsonl: Map[String, String], excludedHubs: Set[String]): Map[String, Choice] = {
     val hubs = jsonl.keySet ++ getLatestMasterDatasetPathsForType(bucket, "enrichment", excludedHubs).keySet
     hubs.map { hubFolder =>
       val source = jsonl.get(hubFolder).flatMap(path => readObject(bucket, getKey(path) + "/_MANIFEST")).flatMap(sourceRun)
