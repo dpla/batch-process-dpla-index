@@ -21,24 +21,12 @@ object EnrichmentRuns extends S3FileHelper {
 
   /** The repaired copy of a legacy run. See [[RepairedRun]]. */
   case class Repaired(run: String) extends Choice {
-    val note = s"$run (schema-repaired copy; $OnlyPublished)"
+    val note = s"$run (schema-repaired copy)"
   }
 
   /** The matching run isn't in S3; this older one stands in for it. */
   case class Fallback(run: String, why: String) extends Choice {
-    val note = s"WARNING: $run does not match the published JSONL: $why; $OnlyPublished"
-  }
-
-  private val OnlyPublished = "only records in the published JSONL are exported"
-
-  /** Whether the run stands in for the one that made the published JSONL.
-    * Records can have been removed from a JSONL after it was made (mt,
-    * orbis-cascade and cdl have far fewer records in theirs than in their
-    * enrichment), so the export keeps only the ids that JSONL has.
-    */
-  def isStandIn(choice: Choice): Boolean = choice match {
-    case _: Repaired | _: Fallback => true
-    case _                         => false
+    val note = s"WARNING: $run does not match the published JSONL: $why"
   }
 
   /** Nothing usable: the hub is left out of the export. */

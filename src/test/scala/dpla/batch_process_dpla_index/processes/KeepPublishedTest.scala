@@ -7,8 +7,8 @@ import org.scalatest.BeforeAndAfterAll
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
-/** A hub on a stand-in enrichment run keeps only the records its published
-  * JSONL has (dpla/ingestion3#866); other hubs keep all of theirs.
+/** The export keeps only the records each hub's published JSONL has, so a
+  * record taken down from the JSONL isn't exported (dpla/ingestion3#866).
   */
 class KeepPublishedTest extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
 
@@ -28,29 +28,30 @@ class KeepPublishedTest extends AnyFlatSpec with Matchers with BeforeAndAfterAll
     path
   }
 
-  private def kept(root: String, checked: Set[String], published: (String, String)*): Seq[(String, String)] = {
+  private def kept(root: String, published: (String, String)*): Seq[(String, String)] = {
     import spark.implicits._
     val records = ParquetDump.withHub(spark.read.format("avro").load(
       run(root, "orbis-cascade", "a", "b", "c"),
       run(root, "texas", "x", "y")
     ))
-    val ids = published.toDF("_hub", "id")
-    ParquetDump.keepPublished(records, checked, ids)
+    ParquetDump.keepPublished(records, published.toDF("_hub", "id"))
       .collect().map(r => (r.getAs[String]("_hub"), r.getAs[String]("id"))).toSeq.sorted
   }
 
   private def root = Files.createTempDirectory("dpla-master-dataset").toString
 
-  "keepPublished" should "drop a checked hub's records that aren't in its JSONL, and keep other hubs whole" in {
-    kept(root, Set("orbis-cascade"), "orbis-cascade" -> "a", "orbis-cascade" -> "c", "texas" -> "x") shouldBe
+  "keepPublished" should "drop the records that aren't in their hub's JSONL" in {
+    kept(root, "orbis-cascade" -> "a", "orbis-cascade" -> "c", "texas" -> "x", "texas" -> "y") shouldBe
       Seq("orbis-cascade" -> "a", "orbis-cascade" -> "c", "texas" -> "x", "texas" -> "y")
   }
 
   it should "match ids within the hub only" in {
-    kept(root, Set("orbis-cascade"), "texas" -> "a") shouldBe Seq("texas" -> "x", "texas" -> "y")
+    kept(root, "orbis-cascade" -> "b", "texas" -> "a", "texas" -> "x") shouldBe
+      Seq("orbis-cascade" -> "b", "texas" -> "x")
   }
 
-  it should "keep everything when no hub is checked" in {
-    kept(root, Set.empty) should have size 5
+  it should "keep everything the JSONL has, and add nothing the enrichment lacks" in {
+    kept(root, "orbis-cascade" -> "a", "orbis-cascade" -> "b", "orbis-cascade" -> "c", "orbis-cascade" -> "new",
+      "texas" -> "x", "texas" -> "y") should have size 5
   }
 }
