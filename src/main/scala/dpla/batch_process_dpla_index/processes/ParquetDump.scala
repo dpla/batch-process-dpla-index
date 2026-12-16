@@ -140,7 +140,7 @@ object ParquetDump extends LocalFileWriter with S3FileHelper with ManifestWriter
     // Finding the few ids to drop first, and broadcasting them, saves shuffling
     // every full record.
     val unpublished = records.select(HubCol, "id").join(published, Seq(HubCol, "id"), "left_anti")
-    records.join(broadcast(unpublished), Seq(HubCol, "id"), "left_anti")
+    records.join(functions.broadcast(unpublished), Seq(HubCol, "id"), "left_anti")
   }
 
   private def dump(spark: SparkSession, inPaths: Seq[String], outPath: String, jsonl: Map[String, String]): Unit = {
